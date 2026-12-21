@@ -525,6 +525,15 @@
   .lim-box p{margin:0 0 16px;font-size:15.5px;line-height:1.5;color:var(--testo)}
   .lim-azioni{display:flex;flex-wrap:wrap;gap:10px}
   .lim-chiudi{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:0;background:var(--blu);color:#fff;font-size:22px;line-height:1;cursor:pointer}
+  .ia-box.mappa{z-index:1105}
+  .iap-velo{position:fixed;inset:0;z-index:1100;background:rgba(13,45,94,.55)}
+  .iap-dialog{position:absolute;z-index:1101;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 32px));box-sizing:border-box;background:#fff;border-radius:16px;padding:22px 22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.3);scroll-margin:24px}
+  .iap-dialog h2{margin:0 0 8px;font-size:21px}
+  .iap-dialog p{color:var(--soft);margin:0 0 12px;font-size:16px;line-height:1.5}
+  .iap-dialog .stato{margin:0 0 12px}
+  .iap-pulsanti{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  .iap-pulsanti .btn{flex:1 1 200px;text-align:center;font-size:16px;padding:14px 18px}
+  .iap-dialog .btn-link{display:block;margin:14px auto 0;background:none;border:0;color:var(--blu);text-decoration:underline;cursor:pointer;font-size:14.5px}
 </style>
 </head>
 <body>
@@ -846,6 +855,27 @@
   </footer>
 </main>
 
+<div class="iap-velo nascosto" id="iap-velo"></div>
+<div class="iap-dialog nascosto" id="iap-dialog" role="dialog" aria-modal="true" aria-labelledby="iap-titolo" aria-describedby="iap-testo">
+  <h2 id="iap-titolo">Vuoi che l'IA abbini le voci rimaste?</h2>
+  <p id="iap-testo"></p>
+  <div class="stato nascosto" id="iap-motivo" role="status"></div>
+  <p class="nascosto" id="iap-nota"></p>
+  <div class="iap-pulsanti">
+    <button type="button" class="btn btn-ia" id="iap-si"></button>
+    <button type="button" class="btn btn-contorno" id="iap-dopo">Dopo</button>
+  </div>
+</div>
+<div class="iap-dialog nascosto" id="lst-dialog" role="dialog" aria-modal="true" aria-labelledby="lst-titolo" aria-describedby="lst-testo">
+  <h2 id="lst-titolo">Sembra un prezzario o un listino, non un computo</h2>
+  <p id="lst-testo"></p>
+  <p id="lst-nota"></p>
+  <div class="iap-pulsanti">
+    <button type="button" class="btn btn-pieno" id="lst-altro">Scelgo un altro file</button>
+    <button type="button" class="btn btn-contorno" id="lst-invia">Mandalo a ReporTech come listino</button>
+  </div>
+  <button type="button" class="btn-link" id="lst-comunque">È un computo: leggilo lo stesso</button>
+</div>
 <div class="ia-box nascosto" id="ia-lavoro" aria-labelledby="ia-titolo">
   <div class="ia-icona" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3l2.1 5.9L18 11l-5.9 2.1L10 19l-2.1-5.9L2 11l5.9-2.1z"/><path d="M18.5 2l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/><path d="M18 15l.7 1.8 1.8.7-1.8.7L18 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg></div>
   <h3 id="ia-titolo">L'IA sta abbinando il tuo computo al prezzario</h3>
@@ -866,8 +896,8 @@
     <label for="camp-email">Email <span class="facolt">(facoltativa)</span></label>
     <input type="email" id="camp-email" autocomplete="email" placeholder="nome@impresa.it">
     <div class="camp-pulsanti" id="camp-azioni">
-      <button type="button" class="btn btn-pieno" id="camp-si">Sì, mandalo a ReporTech</button>
-      <button type="button" class="btn btn-contorno" id="camp-no">No, abbino io</button>
+      <button type="button" class="btn btn-pieno" id="camp-no">No, abbino io</button>
+      <button type="button" class="btn btn-contorno" id="camp-si">Sì, mandalo a ReporTech</button>
     </div>
     <p class="camp-nota" id="camp-nota">Il file arriva solo a ReporTech e lo usiamo solo per addestrare il preventivatore.</p>
     <div class="stato" id="camp-stato" role="status"></div>
@@ -1469,7 +1499,7 @@ let ultimoFile = null, ultimoBuffer = null;   // ultimo file caricato e i suoi b
 function leggiFile(f){
   const st = $("stato-file");
   if(abbinaInCorso){ st.className = "stato"; st.textContent = "Aspetta un attimo: sto ancora abbinando le voci del file precedente."; return; }
-  ultimoFile = f; ultimoBuffer = null;
+  ultimoFile = f; ultimoBuffer = null; listinoFile = null; listinoConfermato = false; chiudiListino(); chiudiPropostaIA();
   chiudiCampione();
   pdfTurno++; pdfLette = null;
   const isPdf = /\.pdf$/i.test(f.name) || f.type==="application/pdf";
@@ -1647,6 +1677,7 @@ function preparaColonne(){
   $("stato-col").textContent = mancano.length
     ? "Non ho trovato tutte le colonne: indica almeno Descrizione e Quantità."
     : "Colonne trovate. Se sono giuste, vai avanti.";
+  controllaListino();
 }
 $("sel-foglio").addEventListener("change", preparaColonne);
 
@@ -2290,7 +2321,7 @@ async function sampleProntoPerMappa(ms){
 }
 async function chiediMappa(righe, ws, int){
   if(!(await sampleProntoPerMappa(4000))) return null;
-  const ctl = new AbortController(), t = setTimeout(()=>ctl.abort(), MAPPA_TIMEOUT_MS);
+  const ctl = new AbortController(), t = setTimeout(()=>ctl.abort(), MAPPA_TIMEOUT_MS); mappaCtl = ctl;
   try{
     const r = await sampleFn.json(richiestaMappa(righe, ws, int), {signal:ctl.signal, modello:"lite"});
     return validaMappa(Array.isArray(r) ? r[0] : r);
@@ -2306,14 +2337,10 @@ function avviaMappa(){
     if(!workbook) return;
     const i = +$("sel-foglio").value, righe = righeFoglio(i), ws = workbook.Sheets[workbook.SheetNames[i]];
     const firma = firmaFormato(righe, intestazione);
-    if(!firma || mappaInMemoria(firma) || sampleStato==="no") { mappaInCorso = null; return; }
+    if(!firma || mappaInMemoria(firma) || sampleStato==="no" || (listinoFile && !listinoConfermato)) { mappaInCorso = null; return; }
     if(mappaInCorso && mappaInCorso.firma===firma && mappaInCorso.file===ultimoFile) return;
-    const sc = $("stato-col");
-    if(sc && /stato ok/.test(sc.className)) sc.textContent += " L'IA sta interpretando la struttura del computo…";
-    const p = chiediMappa(righe, ws, intestazione);
+    const p = chiediMappa(righe, ws, intestazione);        // in silenzio: la finestra «L'IA sta leggendo» compare solo se all'import non ha ancora finito
     mappaInCorso = {firma, p, file:ultimoFile};
-    p.then(m=>{ if(mappaInCorso && mappaInCorso.p===p && sc && /stato ok/.test(sc.className))
-      sc.textContent = sc.textContent.replace(/ L'IA sta interpretando la struttura del computo…$/, m ? " Struttura del computo interpretata dall'IA." : ""); });
   }catch(e){ mappaInCorso = null; }
 }
 function testoControlli(f){
@@ -2332,8 +2359,13 @@ async function scegliLettura(o){
   const firma = firmaFormato(o.righeOrig || o.righe, intestazione);
   let mappa = mappaInMemoria(firma), fonte = mappa ? "memoria" : "";
   if(!mappa){
-    if(mappaInCorso && mappaInCorso.firma===firma){ $("stato-col").className = "stato"; $("stato-col").textContent = "L'IA sta interpretando la struttura del computo…"; mappa = await mappaInCorso.p; }
-    else if(sampleStato!=="no"){ $("stato-col").className = "stato"; $("stato-col").textContent = "L'IA sta interpretando la struttura del computo…"; mappa = await chiediMappa(o.righeOrig || o.righe, ws, intestazione); }
+    const usaIA = (mappaInCorso && mappaInCorso.firma===firma) || sampleStato!=="no";
+    const tPop = usaIA ? setTimeout(mostraIALettura, 200) : null;     // risposta già arrivata: nessuna finestra
+    if(usaIA){ $("stato-col").className = "stato"; $("stato-col").textContent = "L'IA sta leggendo il tuo computo…"; }
+    try{
+      if(mappaInCorso && mappaInCorso.firma===firma) mappa = await mappaInCorso.p;
+      else if(sampleStato!=="no") mappa = await chiediMappa(o.righeOrig || o.righe, ws, intestazione);
+    }finally{ clearTimeout(tPop); nascondiIALettura(); }
     mappaInCorso = null;
     if(mappa){ fonte = "ia"; salvaMappa(firma, mappa); }
   }
@@ -2693,6 +2725,8 @@ function abbinaVoce(r){
 
 $("btn-abbina").addEventListener("click", async ()=>{
   if(abbinaInCorso) return;
+  if(!pdfLette && listinoFile && !listinoConfermato){ apriListino(); return; }
+  chiudiPropostaIA();
   const c = k => $("col-"+k).value===""? -1 : +$("col-"+k).value;
   const daPdf = pdfLette;
   let col = null, righe = null, inizio = 0, lette = null, msg, formato = "libretto", righeOrig = null, notaMappa = "";
@@ -2775,6 +2809,7 @@ $("btn-abbina").addEventListener("click", async ()=>{
     }finally{ nascondiIA(); abbinaInCorso = false; bt.disabled = false; }
   }
   prev.push(...nuove); azzeraFiltro();
+  if(!iaLive.attivo) Object.assign(iaLive, {msg:"", msgCls:"stato", tentato:false, fermato:false, daUtente:false});   // niente messaggi del computo precedente
   const nConf = nuove.filter(inAttesa).length;
   $("stato-col").className="stato ok"; $("stato-col").textContent = msg + notaMappa + " Le trovi nel preventivo qui sotto." + (nConf ? ` ${nConf} ${nConf===1?"voce da confermare":"voci da confermare"}: rispondi alle domande nella riga.` : "");
   traccia("computo_importato", {voci:nuove.length, formato,
@@ -2784,7 +2819,9 @@ $("btn-abbina").addEventListener("click", async ()=>{
   chiudiPannelli();
   $("p-prev").scrollIntoView({behavior:"smooth", block:"start"});
   { const f = ultimoFile; await dopoDisegno(); if(ultimoFile!==f) return; }   // prima la tabella, poi la finestra
+  proponiDopoCamp = true;
   if(ultimoFile) valutaLettura(esitoLettura({formato, voci:nuove, righe, inizio, file:ultimoFile}));
+  if(!campioneAperto){ proponiDopoCamp = false; proponiIA("import"); }
 });
 
 /* ================= SCHERMATA «IA AL LAVORO» ================= */
@@ -2848,6 +2885,175 @@ function troppeVoci(n, formato, righe, inizio){
   valutaLettura(e);
   if(!campioneAperto) apriInvio("computo", ultimoFile, "troppe_voci");
 }
+
+/* ================= FINESTRE IN PRIMO PIANO: LETTURA COMPUTO, PROPOSTA IA, LISTINO ================= */
+const NOTA_TEMPO_LIVE = $("ia-nota-tempo").textContent;
+const MAPPA_STIMA_MS = 30000;          // durata tipica della lettura della struttura (una chiamata, estratto limitato)
+const IA_TIMEOUT_BLOCCO_MS = 300000;   // un blocco di abbinamento che non risponde in 5 minuti si ferma con «tempo scaduto»
+let mappaCtl = null;
+const lettura = {timer:null, t0:0, aperta:false};
+const FRASI_LETTURA = ["Capisco colonne, capitoli, misure e quantità…", "Cerco dove inizia e dove finisce ogni voce…",
+  "Riconosco le righe di misura e i totali…", "Controllo la lettura con il lettore standard…"];
+function posizionaDialogo(box, ancora){
+  const a = ancora && ancora.offsetParent ? ancora : null;
+  const y = a ? a.getBoundingClientRect().top + window.scrollY - 40 : window.scrollY + 80;
+  const max = Math.max(16, document.documentElement.scrollHeight - box.offsetHeight - 16);
+  box.style.top = Math.max(16, Math.min(y, max)) + "px";
+  box.scrollIntoView({block:"center"});
+}
+function veloSu(){ $("iap-velo").classList.toggle("nascosto", !(lettura.aperta || iap.aperto || lst.aperto)); }
+/* 1. l'IA legge la struttura del computo: stessa finestra dell'IA al lavoro, si chiude da sola */
+function mostraIALettura(){
+  clearInterval(ia.timer); ia.timer = null; clearInterval(lettura.timer);
+  const box = $("ia-lavoro");
+  box.classList.remove("live"); box.classList.add("mappa");
+  $("ia-titolo").textContent = "L'IA di ReporTech sta leggendo il tuo computo";
+  $("ia-frase").textContent = FRASI_LETTURA[0];
+  $("ia-conta").textContent = "Una sola lettura per questo formato: la prossima volta lo riconosco subito.";
+  $("ia-tempo").classList.remove("nascosto");
+  $("ia-nota-tempo").textContent = `L'IA può impiegare fino a ${Math.round(MAPPA_TIMEOUT_MS/1000)} secondi per leggere la struttura del computo. La finestra si chiude da sola a fine lettura.`;
+  $("ia-nota-tempo").classList.remove("nascosto");
+  $("ia-stop").textContent = "Salta: leggo senza IA"; $("ia-stop").disabled = false; $("ia-stop").classList.remove("nascosto");
+  lettura.t0 = performance.now(); lettura.aperta = true; veloSu();
+  box.classList.remove("nascosto");
+  const passo = () => {
+    const t = performance.now() - lettura.t0, p = Math.min(0.95, t/MAPPA_STIMA_MS);
+    $("ia-barra-pieno").style.width = Math.round(p*100) + "%"; $("ia-barra").setAttribute("aria-valuenow", Math.round(p*100));
+    $("ia-frase").textContent = FRASI_LETTURA[Math.min(FRASI_LETTURA.length-1, Math.floor(t/4000))];
+    const r = MAPPA_STIMA_MS - t;
+    $("ia-tempo").textContent = r > 0 ? testoStima(r) : "Ancora qualche secondo…";
+  };
+  passo(); lettura.timer = setInterval(passo, 250);
+  posizionaDialogo(box, $("btn-abbina"));
+}
+function nascondiIALettura(){
+  clearInterval(lettura.timer); lettura.timer = null;
+  if(!lettura.aperta) return;
+  lettura.aperta = false; veloSu();
+  $("ia-lavoro").classList.remove("mappa");
+  $("ia-stop").textContent = "■ Stop"; $("ia-nota-tempo").textContent = NOTA_TEMPO_LIVE;
+  nascondiIA();
+}
+function saltaMappa(){ if(lettura.aperta && mappaCtl){ $("ia-frase").textContent = "Leggo senza IA…"; try{ mappaCtl.abort(); }catch(e){} } }
+$("ia-stop").addEventListener("click", saltaMappa);
+
+/* motivo leggibile di un errore dell'IA */
+function motivoIA(c){
+  return ({not_granted:"accesso all'IA non autorizzato", not_declared:"IA non configurata in questa pagina", sampling_disabled:"IA disattivata in questa vista",
+    capability_disabled:"IA disattivata in questa vista", capability_removed:"IA disattivata in questa vista", too_large:"richiesta troppo grande per l'IA",
+    upstream_error:"errore del servizio IA", invalid_json:"risposta dell'IA non valida", refused:"risposta bloccata dai filtri dell'IA",
+    proxy_irraggiungibile:"IA non raggiungibile", limite_giornaliero:"limite giornaliero dell'IA raggiunto", rate_limited:"troppe richieste all'IA",
+    timeout:"tempo scaduto", session_expired:"sessione scaduta", cancelled:"richiesta annullata"})[c] || ("errore «"+c+"»");
+}
+
+/* 3. proposta dell'abbinamento con l'IA: legge lo stato del riquadro in pagina e propone la stessa azione */
+const iap = {aperto:false, motivo:""};
+function proponiIA(motivo){
+  if(!prezzario || iaLive.attivo || abbinaInCorso || lst.aperto) return;
+  if(sampleStato==="no" && motivo!=="stop") return;
+  if(!prev.some(v=>v.origine==="computo")) return;
+  aggiornaBoxIA();
+  iap.motivo = motivo; iap.aperto = true; veloSu();
+  disegnaPropostaIA();
+  const box = $("iap-dialog"); box.classList.remove("nascosto");
+  posizionaDialogo(box, $("ia-live").classList.contains("nascosto") ? $("riassunto") : $("ia-live"));
+  $("iap-si").focus({preventScroll:true});
+}
+function azioneRiquadro(){
+  const bt = $("btn-ia"), rp = $("btn-ia-riprova");
+  return !rp.classList.contains("nascosto") ? rp : !bt.classList.contains("nascosto") ? bt : null;
+}
+function disegnaPropostaIA(){
+  if(!iap.aperto) return;
+  const az = azioneRiquadro(), riprova = az && az.id==="btn-ia-riprova";
+  const n = prezzario ? prev.filter(idoneaIA).length : 0, tot = prev.filter(v=>v.origine==="computo").length, gia = tot - n;
+  const st = $("ia-live-stato"), motivo = (riprova || iap.motivo==="stop") ? st.textContent : "";
+  $("iap-titolo").textContent = riprova ? "L'abbinamento con l'IA non è finito"
+    : az ? `Vuoi che l'IA abbini le voci rimaste? (${n} ${n===1?"voce":"voci"})`
+    : iap.motivo==="stop" ? "Abbinamento con l'IA interrotto"
+    : "Nulla da abbinare con l'IA";
+  const g = gia>0 ? `${gia} ${gia===1?"voce è già abbinata":"voci sono già abbinate"} (stesso codice del prezzario, memoria dell'IA o scelte fatte da te) e ${gia===1?"resta":"restano"} come ${gia===1?"è":"sono"}. ` : "";
+  $("iap-testo").textContent = g + (
+    riprova ? `${n===1?"Resta 1 voce":"Restano "+n+" voci"} senza esito: puoi riprovare adesso o più tardi dal riquadro sopra il preventivo.`
+    : az ? `Per ${n===1?"la voce rimasta":"le "+n+" voci rimaste"} l'IA di ReporTech cerca i candidati nel prezzario e sceglie il più adatto. Puoi farlo anche più tardi dal riquadro sopra il preventivo.`
+    : n && sampleStato==="no" ? "L'IA non è disponibile in questo momento: le voci restano abbinate con la memoria e la ricerca nel prezzario."
+    : "Tutte le voci del computo sono già abbinate: controllale e conferma i prezzi.");
+  const m = $("iap-motivo"); m.textContent = motivo; m.className = (motivo ? st.className : "stato") + (motivo ? "" : " nascosto");
+  const nota = $("iap-nota"), attesa = sampleStato==="attesa";
+  nota.textContent = attesa ? "Collego l'IA di ReporTech…" : ""; nota.classList.toggle("nascosto", !attesa);
+  const si = $("iap-si"), dopo = $("iap-dopo");
+  si.textContent = az ? az.textContent : "Ok, ho capito"; si.disabled = az ? az.disabled : false;
+  dopo.classList.toggle("nascosto", !az);
+}
+function chiudiPropostaIA(){
+  if(!iap.aperto) return;
+  iap.aperto = false; $("iap-dialog").classList.add("nascosto"); veloSu();
+}
+$("iap-si").addEventListener("click", ()=>{ const az = azioneRiquadro(); chiudiPropostaIA(); if(az && !az.disabled) az.click(); });
+$("iap-dopo").addEventListener("click", chiudiPropostaIA);
+$("iap-dialog").addEventListener("keydown", e=>{ if(e.key==="Escape"){ e.preventDefault(); chiudiPropostaIA(); } });
+
+/* 4b. file con struttura da prezzario/listino (codice, descrizione, U.M., prezzo, nessuna quantità) */
+const SOGLIA_LISTINO = 300;
+let listinoFile = null, listinoConfermato = false;
+const lst = {aperto:false};
+function sembraListino(righe, int){
+  if(!righe || !int) return null;
+  const h = int.riga>=0 ? int.riga : -1;
+  const nomi = (int.nomi && int.nomi.length ? int.nomi : (righe[h]||[])).map(t=>String(t??"").toLowerCase());
+  const dati = righe.slice(h+1).filter(r=>r && r.some(c=>String(c??"").trim()));
+  if(dati.length < SOGLIA_LISTINO) return null;
+  const haQta = nomi.some(t=>/quant|q\.?\s*t[àa]|\bqta\b|q\.t\b|sommano/.test(t));
+  const haDim = Object.keys(int.dim||{}).length>0 || nomi.some(t=>/^lung|^larg|parti\s*ug|par\.?\s*ug|^alt/.test(t));
+  if(haQta || haDim) return null;
+  const haPrezzo = nomi.some(t=>/prezz|€|euro|p\.?\s*unit|costo|importo\s*unit/.test(t));
+  const camp = dati.slice(0, 3000);
+  const comeListino = camp.filter(r=>{
+    const num = r.filter(c=>typeof c==="number" || /^\s*€?\s*\d{1,3}(?:[.\s]?\d{3})*(?:,\d+)?\s*€?\s*$/.test(String(c??""))).length;
+    const txt = r.filter(c=>typeof c==="string" && c.trim().length>12).length;
+    return num>=1 && txt>=1; }).length;
+  if(!haPrezzo && comeListino/camp.length < 0.6) return null;
+  return {righe:dati.length, prezzo:haPrezzo};
+}
+function controllaListino(){
+  listinoFile = null;
+  try{ if(workbook && !pdfLette){ const i = +$("sel-foglio").value; listinoFile = sembraListino(righeFoglio(i), intestazione); } }catch(e){ listinoFile = null; }
+  if(listinoFile && !listinoConfermato) apriListino();
+}
+function apriListino(){
+  if(!listinoFile) return;
+  chiudiPropostaIA();
+  const n = listinoFile.righe.toLocaleString("it-IT"), nome = ultimoFile ? ultimoFile.name : "questo file";
+  $("lst-testo").textContent = `In ${nome} ci sono ${n} righe con codice, descrizione, unità di misura${listinoFile.prezzo ? " e prezzo" : ""}, ma nessuna quantità. Un computo metrico ha le quantità da preventivare: questo sembra un elenco prezzi, quindi non lo importo come ${n} voci del preventivo.`;
+  $("lst-nota").textContent = typeof apriInvio==="function"
+    ? "Il prezzario regionale lo scegli in alto. Se vuoi usare questo come tuo listino, mandacelo: nella versione completa lo carichiamo noi."
+    : "Il prezzario regionale lo scegli in alto. Nella versione completa puoi caricare anche il tuo listino.";
+  $("lst-invia").classList.toggle("nascosto", typeof apriInvio!=="function");
+  lst.aperto = true; veloSu();
+  const box = $("lst-dialog"); box.classList.remove("nascosto");
+  posizionaDialogo(box, $("p3"));
+  $("lst-altro").focus({preventScroll:true});
+  const sc = $("stato-col"); sc.className = "stato err"; sc.textContent = "Sembra un prezzario o un listino, non un computo: non l'ho importato.";
+  try{ traccia("listino_rilevato", {nome:ultimoFile ? ultimoFile.name : "", righe:listinoFile.righe}); }catch(e){}
+}
+function chiudiListino(){ if(!lst.aperto) return; lst.aperto = false; $("lst-dialog").classList.add("nascosto"); veloSu(); }
+$("lst-altro").addEventListener("click", ()=>{
+  chiudiListino(); listinoFile = null;
+  $("file").value = ""; $("p3").classList.add("spento");
+  const st = $("stato-file"); st.className = "stato"; st.textContent = "Scegli il file del computo metrico (Excel o PDF).";
+  const sc = $("stato-col"); sc.className = "stato"; sc.textContent = "";
+  $("file").scrollIntoView({block:"center"});
+});
+$("lst-comunque").addEventListener("click", ()=>{
+  listinoConfermato = true; chiudiListino();
+  const sc = $("stato-col"); sc.className = "stato ok"; sc.textContent = "Va bene, lo leggo come computo. Premi «Importa e abbina al prezzario».";
+  avviaMappa();
+});
+$("lst-invia").addEventListener("click", ()=>{
+  chiudiListino();
+  if(typeof apriInvio==="function" && ultimoFile){ apriInvio("computo", ultimoFile, "listino"); const b = $("form-invio-box"); if(b) b.scrollIntoView({block:"center"}); }
+});
+$("lst-dialog").addEventListener("keydown", e=>{ if(e.key==="Escape"){ e.preventDefault(); $("lst-altro").click(); } });
 
 /* ================= PREVENTIVO: DISEGNO ================= */
 const nf = n => (isFinite(n)?n:0).toLocaleString("it-IT",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -3399,7 +3605,7 @@ $("btn-libera").addEventListener("click", ()=>{
 let confSvuota = false;
 $("btn-svuota").addEventListener("click", ()=>{
   if(!confSvuota){ confSvuota = true; $("btn-svuota").textContent = "Confermi? Clicca di nuovo"; setTimeout(()=>{ confSvuota=false; $("btn-svuota").textContent="Svuota il preventivo"; }, 3500); return; }
-  prev = []; azzeraFiltro(); confSvuota = false; $("btn-svuota").textContent = "Svuota il preventivo"; disegnaPreventivo(); salvaBozza();
+  prev = []; azzeraFiltro(); confSvuota = false; if(!iaLive.attivo) Object.assign(iaLive, {msg:"", msgCls:"stato", tentato:false, fermato:false, daUtente:false}); chiudiPropostaIA(); $("btn-svuota").textContent = "Svuota il preventivo"; disegnaPreventivo(); salvaBozza();
 });
 
 /* ================= PANNELLI ================= */
@@ -4024,6 +4230,7 @@ function apriInvio(dove, file, motivo){
     if(motivo==="excel_illeggibile") $("inv-note").value = "La demo non è riuscita ad aprire questo file.";
     if(motivo==="pdf_senza_testo") $("inv-note").value = "PDF scansionato o senza testo: la demo non lo legge.";
     if(motivo==="pdf_non_letto" || motivo==="pdf_illeggibile" || motivo==="pdf_troppo_lungo") $("inv-note").value = "La demo non è riuscita a leggere questo PDF.";
+    if(motivo==="listino") $("inv-note").value = "Sembra un prezzario o un listino: da caricare come listino.";
     if(motivo==="troppe_voci") $("inv-note").value = "File troppo grande per la demo: sembra un elenco prezzi, non un computo.";
   }
   if(regioneScelta && PREZZARI[regioneScelta] && !$("inv-regione").value) $("inv-regione").value = PREZZARI[regioneScelta].nome;
@@ -4090,6 +4297,7 @@ $("form-invio").addEventListener("submit", async e=>{
 const LETTERE = /[a-zà-öø-ÿ]/gi;
 const NUM_TESTO = /^\s*\d{1,3}(\.\d{3})*(,\d+)?\s*$|^\s*\d+([.,]\d+)?\s*$/;
 const campioniVisti = new Set();      // file per cui la finestra è già stata aperta
+let proponiDopoCamp = false;
 let esitoCorrente = null, fileCampione = null, bufferCampione = null, origineCampione = "", campioneInCorso = false, campioneAperto = false;
 const chiaveFile = f => f ? [f.name, f.size, f.lastModified].join("|") : "";
 // stima delle righe che sembrano voci: un testo di almeno 15 lettere e un numero > 0 in un'altra cella
@@ -4182,8 +4390,8 @@ function posizionaCampione(){
   box.style.top = Math.max(16, Math.min(y, max)) + "px";
 }
 let statoAperto = "";
-const TESTO_BUONA = "Possiamo fare ancora meglio. Se ci lasci questo file, addestriamo l'IA a leggere e abbinare con più precisione i computi come il tuo, e ti ricontattiamo quando è pronto. Oppure abbina tu le voci a mano: l'IA impara dalle tue scelte e, la prossima volta che carichi questo computo, se le ricorda.";
-const TESTO_SCARSA = "Se ci lasci questo file, insegniamo all'IA a leggerlo e ti scriviamo quando funziona. Ce lo lasci?";
+const TESTO_BUONA = "Le voci lette sono già nel preventivo. Se vuoi che il computo sia letto in modo più preciso, mandalo a noi e te lo restituiamo pronto. Se invece abbini tu, la pagina impara dalle tue scelte e la prossima volta se le ricorda.";
+const TESTO_SCARSA = "Questo formato non lo leggo ancora bene. Se vuoi che il computo sia letto in modo più preciso, mandalo a noi e te lo restituiamo pronto.";
 function pillole(e){
   const n = e.conteggi || {}, righe = [
     ["blu", e.voci, "voci lette"],
@@ -4201,7 +4409,7 @@ function pillole(e){
 function statoCampione(stato){
   const buona = stato==="buona", e = esitoCorrente;
   statoAperto = stato;
-  $("camp-titolo").textContent = buona ? "Ecco cosa ho trovato nel tuo computo" : "Questo formato non lo leggo ancora bene";
+  $("camp-titolo").textContent = "Ricordati che questa è una versione di prova";
   $("camp-numeri").innerHTML = pillole(e);
   $("camp-testo").textContent = buona ? TESTO_BUONA : TESTO_SCARSA;
   $("camp-form").classList.remove("nascosto"); $("camp-testo").classList.remove("nascosto"); $("camp-numeri").classList.remove("nascosto");
@@ -4221,9 +4429,10 @@ function apriCampione(stato){
   bloccaPagina(true);
   posizionaCampione();
   $("campione").scrollIntoView({block:"center"});
-  $("camp-si").focus({preventScroll:true});
+  $("camp-no").focus({preventScroll:true});      // preselezionato: chi clicca senza leggere abbina da sé
 }
 function chiudiCampione(){
+  proponiDopoCamp = false;
   if(!campioneAperto) return;
   campioneAperto = false;
   $("camp-velo").classList.add("nascosto"); $("campione").classList.add("nascosto");
@@ -4244,10 +4453,12 @@ document.addEventListener("focusin", e=>{ if(campioneAperto && !$("campione").co
 window.addEventListener("resize", ()=>{ if(campioneAperto) posizionaCampione(); });
 $("camp-no").addEventListener("click", ()=>{
   traccia("campione_rifiutato", {nome: fileCampione ? fileCampione.name : "", esito: statoAperto});
+  const p = proponiDopoCamp;
   chiudiCampione();
+  if(p) proponiIA("import");
 });
 $("camp-continua").addEventListener("click", chiudiCampione);
-$("camp-form").addEventListener("submit", e=>{ e.preventDefault(); $("camp-si").click(); });
+$("camp-form").addEventListener("submit", e=>{ e.preventDefault(); $("camp-no").click(); });      // Invio = «No, abbino io»
 function base64DaBuffer(buf){
   const u = new Uint8Array(buf); let s = "";
   for(let i=0;i<u.length;i+=0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i+0x8000));
@@ -5004,25 +5215,27 @@ function applicaRisposta(blocco, ris){
 /* ---------- esecuzione a blocchi ---------- */
 async function eseguiBlocco(blocco){
   const ctl = new AbortController(); iaLive.ctl.add(ctl);
+  const tt = setTimeout(()=>{ ctl.scaduto = true; try{ ctl.abort(); }catch(e){} }, IA_TIMEOUT_BLOCCO_MS);
   try{
     const ris = await sampleFn.json(richiestaGemini(blocco), {signal:ctl.signal, modelTier:tierIA(), onAttesa:attesaIA});
     if(iaLive.fermato) return {codice:"cancelled"};
     return {ok: applicaRisposta(blocco, ris)};
   }catch(e){
+    if(ctl.scaduto && !iaLive.fermato) return {codice:"timeout"};
     const codice = (e && typeof e==="object" && e.code) || "upstream_error";
     if(codice==="cancelled" || IA_SPENTA.includes(codice) || codice==="rate_limited" || codice==="limite_giornaliero" || codice==="proxy_irraggiungibile" || codice==="session_expired") return {codice};
     blocco.forEach(x=>{ if(prev.includes(x.v)){ segnaNonValida(x.v, "Risposta IA non valida"); ridisegnaVoce(x.v); } });   // invalid_json, refused, upstream_error…
     return {codice, nonValide:blocco.length};
-  }finally{ iaLive.ctl.delete(ctl); }
+  }finally{ clearTimeout(tt); iaLive.ctl.delete(ctl); }
 }
 async function avviaIA(){
   if(iaLive.attivo || abbinaInCorso || !prezzario) return;
   if(!sampleFn){ aggiornaBoxIA(); return; }
-  const voci = prev.filter(idoneaIA);
+  const voci = prev.filter(idoneaIA).slice(0, MAX_VOCI_COMPUTO);      // mai più di un computo alla volta
   if(!voci.length){ aggiornaBoxIA(); return; }
   const lista = voci.map(v=>{ const x = {n:prev.indexOf(v)+1, v, cand:candidatiIA(v)}; x.testo = testoVoceIA(x); return x; });
   const blocchi = preparaBlocchi(lista);
-  Object.assign(iaLive, {attivo:true, fermato:false, tentato:true, msg:"", msgCls:"stato"});
+  Object.assign(iaLive, {attivo:true, fermato:false, daUtente:false, tentato:true, msg:"", msgCls:"stato"}); chiudiPropostaIA();
   abbinaInCorso = true; aggiornaBoxIA();
   const st = {nb:blocchi.length, nv:lista.length, avviati:0, fatte:0, ok:0, nonValide:0, errore:null, finiti:0, durate:[], inVolo:new Map(), fine:null};
   mostraIALive(st);
@@ -5056,20 +5269,22 @@ async function avviaIA(){
   const riass = `L'IA ha abbinato ${st.ok} voci su ${st.nv}: ✓ ${conta["✓"]} · ≈ ${conta["≈"]} · ✗ ${conta["✗"]} · U ${conta["U"]}.`;
   const nv = lista.filter(x=>x.v.iaLive && x.v.iaLive.stato==="nonvalida").length;
   const coda = nv ? ` ${nv} risposte non valide: quelle voci restano da abbinare.` : "";
-  if(st.errore && IA_SPENTA.includes(st.errore)){ sampleStato = "no"; sampleFn = null; iaLive.msg = st.ok ? riass : ""; iaLive.msgCls = "stato"; }
-  else if(st.errore==="limite_giornaliero"){ iaLive.msg = `${st.ok ? riass+" " : ""}L'IA di ReporTech ha raggiunto il limite giornaliero di richieste: riprova domani. Le voci già abbinate restano nel preventivo.`; iaLive.msgCls = "stato err"; }
-  else if(st.errore==="proxy_irraggiungibile"){ iaLive.msg = `${st.ok ? riass+" " : ""}L'IA di ReporTech non risponde in questo momento (collegamento non riuscito): riprova tra poco. Le voci restano abbinate con la memoria e la ricerca nel prezzario.`; iaLive.msgCls = "stato err"; }
-  else if(st.errore==="rate_limited"){ iaLive.msg = `${st.ok ? riass+" " : ""}L'IA di ReporTech in questo momento riceve troppe richieste. Aspetta qualche minuto e premi «Riprova le voci mancanti».`; iaLive.msgCls = "stato err"; }
+  if(st.errore==="timeout"){ iaLive.msg = `${st.ok ? riass+" " : ""}Abbinamento fermato: l'IA non ha risposto entro ${Math.round(IA_TIMEOUT_BLOCCO_MS/60000)} minuti (tempo scaduto). Riprova le voci mancanti tra poco.`; iaLive.msgCls = "stato err"; }
+  else if(st.errore && IA_SPENTA.includes(st.errore)){ sampleStato = "no"; sampleFn = null; iaLive.msg = `${st.ok ? riass+" " : ""}Abbinamento fermato: ${motivoIA(st.errore)}. Le voci restano abbinate con la memoria e la ricerca nel prezzario.`; iaLive.msgCls = "stato err"; }
+  else if(st.errore==="limite_giornaliero"){ iaLive.msg = `${st.ok ? riass+" " : ""}Abbinamento fermato: limite giornaliero dell'IA raggiunto. Riprova domani. Le voci già abbinate restano nel preventivo.`; iaLive.msgCls = "stato err"; }
+  else if(st.errore==="proxy_irraggiungibile"){ iaLive.msg = `${st.ok ? riass+" " : ""}Abbinamento fermato: IA non raggiungibile (collegamento non riuscito). Riprova tra poco. Le voci restano abbinate con la memoria e la ricerca nel prezzario.`; iaLive.msgCls = "stato err"; }
+  else if(st.errore==="rate_limited"){ iaLive.msg = `${st.ok ? riass+" " : ""}Abbinamento fermato: troppe richieste all'IA in questo momento. Aspetta qualche minuto e premi «Riprova le voci mancanti».`; iaLive.msgCls = "stato err"; }
   else if(st.errore==="session_expired"){ iaLive.msg = "Collegamento all'IA scaduto: ricarica la pagina, poi premi «Riprova le voci mancanti»."; iaLive.msgCls = "stato err"; }
-  else if(st.errore && !st.ok){ iaLive.msg = "L'IA di ReporTech non risponde in questo momento: riprova tra poco. Le voci restano abbinate con la memoria e la ricerca nel prezzario."; iaLive.msgCls = "stato err"; }
-  else if(iaLive.fermato){ iaLive.msg = `Abbinamento fermato. ${riass}`; iaLive.msgCls = "stato"; }
+  else if(st.errore && !st.ok){ iaLive.msg = `Abbinamento fermato: ${motivoIA(st.errore)}. L'IA di ReporTech non risponde in questo momento: riprova tra poco. Le voci restano abbinate con la memoria e la ricerca nel prezzario.`; iaLive.msgCls = "stato err"; }
+  else if(iaLive.fermato){ iaLive.msg = iaLive.daUtente ? `Abbinamento fermato con il pulsante «Stop». ${riass}` : `Abbinamento interrotto: la richiesta all'IA è stata annullata prima della risposta. ${riass}`; iaLive.msgCls = "stato"; }
   else { const nc = lista.filter(x=>categoriaVoce(x.v)==="dac").length;
     iaLive.msg = riass + coda + (nc ? ` ${nc} ${nc===1?"voce da confermare":"voci da confermare"}: rispondi alle domande nella riga.` : "") + " Controlla le voci e conferma il prezzo con «Usa questo»."; iaLive.msgCls = nv ? "stato" : "stato ok"; }
   aggiornaTotali();
+  if(prev.some(idoneaIA) && (st.errore || iaLive.fermato || nv || st.bloccoErr)) proponiIA("stop");
 }
 function fermaIA(){
   if(!iaLive.attivo) return;
-  iaLive.fermato = true;
+  iaLive.fermato = true; iaLive.daUtente = true;
   iaLive.ctl.forEach(c=>{ try{ c.abort(); }catch(e){} });
   $("ia-frase").textContent = "Mi fermo…";
 }
@@ -5092,6 +5307,7 @@ function aggiornaBoxIA(){
     : sampleStato==="attesa" ? "Collego l'IA di ReporTech…"
     : n ? `Le voci già in memoria restano come sono. Per ${n===1?"la voce mancante":`le ${n} voci mancanti`} la pagina cerca i candidati nel prezzario e l'IA sceglie solo tra quelli.` : "";
   st.className = iaLive.msgCls; st.textContent = iaLive.msg;
+  disegnaPropostaIA();
 }
 /* tempo stimato: durata media dei blocchi finiti, con IA_PARALLELO chiamate insieme; ricalcolato a ogni blocco, scende ogni secondo */
 function stimaIA(st){
@@ -5114,6 +5330,7 @@ function mostraIALive(st){
   clearInterval(ia.timer); ia.timer = null;
   const box = $("ia-lavoro");
   box.classList.add("live"); box.style.top = "";
+  nascondiIALettura(); box.classList.remove("mappa"); $("ia-nota-tempo").textContent = NOTA_TEMPO_LIVE; $("ia-stop").textContent = "■ Stop";
   $("ia-titolo").textContent = "L'IA di ReporTech sta abbinando il computo";
   $("ia-stop").classList.remove("nascosto"); $("ia-stop").disabled = false;
   $("ia-tempo").classList.remove("nascosto"); $("ia-nota-tempo").classList.remove("nascosto");
